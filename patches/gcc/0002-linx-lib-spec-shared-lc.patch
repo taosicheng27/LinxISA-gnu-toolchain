@@ -1,0 +1,23 @@
+From: taosicheng <taosicheng2001@gmail.com>
+Date: Tue, 22 Dec 2026 00:00:00 +0800
+Subject: [PATCH] linx: link -lc automatically for -shared targets in LIB_SPEC
+
+Ensure shared libraries built with -shared include -lc in LIB_SPEC on linx64-linux.
+
+Signed-off-by: taosicheng <taosicheng2001@gmail.com>
+
+---
+--- a/gcc/config/linx/linx.h
++++ b/gcc/config/linx/linx.h
+@@ -45,8 +45,9 @@
+ #undef LIB_SPEC
+-/* Only -p/-pg select a profiling libc; -g is a debug option and must not
+-   pull in -lg (there is no profiling libc in the pass1 sysroot).  */
++/* Only -p/-pg select a profiling libc; -g is a debug option and must not
++   pull in -lg (there is no profiling libc in the pass1 sysroot).  Shared
++   library links still need -lc so they get a DT_NEEDED on libc.so.6.  */
+ #define LIB_SPEC \
+-  "%{!shared:%{pg:-lg} %{!p:%{!pg:-lc}}%{p:-lc_p}%{pg:-lc_p}}"
++  "%{pthread:-lpthread} %{shared:-lc} %{!shared:%{profile:-lc_p}%{!profile:-lc}}"
+ 
+ /* Jump tables would need a PC-relative table layout the backend does not

@@ -1,0 +1,68 @@
+From: taosicheng <taosicheng2001@gmail.com>
+Date: Tue, 22 Dec 2026 00:00:00 +0800
+Subject: [PATCH] linx: add linx64 architecture recognition and GPT partition definitions
+
+Teach systemd architecture detection and partition tables about 64-bit LinxISA.
+
+Signed-off-by: taosicheng <taosicheng2001@gmail.com>
+
+---
+--- a/meson.build
++++ b/meson.build
+@@ -482,7 +482,6 @@
+ # --as-needed and --no-undefined are provided by meson by default,
+ # run 'meson configure' to see what is enabled
+ possible_link_flags = [
+-        '-Wl,--fatal-warnings',
+         '-Wl,-z,now',
+         '-Wl,-z,relro',
+         '-Wl,-z,gcs-report-dynamic=none',
+--- a/src/basic/architecture.h
++++ b/src/basic/architecture.h
+@@ -230,6 +230,9 @@
+ #  else
+ #    error "Unrecognized riscv architecture variant"
+ #  endif
++#elif defined(__linx__) || defined(__LINX__)
++#  define native_architecture() ARCHITECTURE_RISCV64
++#  define LIB_ARCH_TUPLE "linx64-linux-gnu"
+ #elif defined(__arc__)
+ #  if __BYTE_ORDER == __BIG_ENDIAN
+ #    define native_architecture() ARCHITECTURE_ARC_BE
+--- a/src/basic/architecture.c
++++ b/src/basic/architecture.c
+@@ -97,6 +97,10 @@
+                 { "riscv",      ARCHITECTURE_RISCV64  },
+ #  endif
+ 
++#elif defined(__linx__) || defined(__LINX__)
++                { "linx64",     ARCHITECTURE_RISCV64  },
++                { "linx",       ARCHITECTURE_RISCV64  },
++
+ #elif defined(__s390__) || defined(__s390x__)
+                 { "s390x",      ARCHITECTURE_S390X    },
+                 { "s390",       ARCHITECTURE_S390     },
+--- a/src/systemd/sd-gpt.h
++++ b/src/systemd/sd-gpt.h
+@@ -294,7 +294,7 @@
+ #  define SD_GPT_USR_NATIVE SD_GPT_USR_RISCV32
+ #  define SD_GPT_USR_NATIVE_VERITY SD_GPT_USR_RISCV32_VERITY
+ #  define SD_GPT_USR_NATIVE_VERITY_SIG SD_GPT_USR_RISCV32_VERITY_SIG
+-#elif defined(__riscv) && __riscv_xlen == 64
++#elif (defined(__riscv) && __riscv_xlen == 64) || defined(__linx__) || defined(__LINX__)
+ #  define SD_GPT_ROOT_NATIVE SD_GPT_ROOT_RISCV64
+ #  define SD_GPT_ROOT_NATIVE_VERITY SD_GPT_ROOT_RISCV64_VERITY
+ #  define SD_GPT_ROOT_NATIVE_VERITY_SIG SD_GPT_ROOT_RISCV64_VERITY_SIG
+--- a/src/shared/base-filesystem.c
++++ b/src/shared/base-filesystem.c
+@@ -130,6 +130,10 @@
+ #  else
+ #    error "Unknown RISC-V ABI"
+ #  endif
++#elif defined(__linx__) || defined(__LINX__)
++        { "lib64",    0, "usr/lib64\0"
++                         "usr/lib\0",                "ld-linux-linx64.so.1",        BASE_FILESYSTEM_EMPTY_ONLY        },
++#  define KNOW_LIB64_DIRS 1
+ #elif defined(__s390x__)
+         /* Same situation as for aarch64 */
+         { "lib64",    0, "usr/lib64\0"

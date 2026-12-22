@@ -1,0 +1,43 @@
+From: taosicheng <taosicheng2001@gmail.com>
+Date: Tue, 22 Dec 2026 00:00:00 +0800
+Subject: [PATCH] meson: skip libshared-unused-symbols test when tests are disabled
+
+Avoid pulling non-default test/fuzz targets into Ninja's default target on Meson < 1.4 when -Dtests=false.
+
+Signed-off-by: taosicheng <taosicheng2001@gmail.com>
+
+---
+--- a/meson.build
++++ b/meson.build
+@@ -2669,18 +2669,20 @@
+         endforeach
+ endif
+ 
+-symbol_analysis_exes = []
+-foreach name, exe : executables_by_name
+-        symbol_analysis_exes += exe
+-endforeach
+-
+-test(
+-        'libshared-unused-symbols',
+-        find_unused_library_symbols_py,
+-        suite : 'unused-symbols',
+-        args : [libshared, libcore] + nss_targets + pam_targets + symbol_analysis_exes,
+-)
++if want_tests != 'false'
++        symbol_analysis_exes = []
++        foreach name, exe : executables_by_name
++                symbol_analysis_exes += exe
++        endforeach
++
++        test(
++                'libshared-unused-symbols',
++                find_unused_library_symbols_py,
++                suite : 'unused-symbols',
++                args : [libshared, libcore] + nss_targets + pam_targets + symbol_analysis_exes,
++        )
++endif
+ 
+ run_target(
+         'check-api-docs',
+         depends : [man, libsystemd, libudev],

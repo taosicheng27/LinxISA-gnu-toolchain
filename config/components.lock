@@ -1,0 +1,87 @@
+# SPDX-License-Identifier: BSD-3-Clause
+# LinxISA GNU/LFS 组件与策略版本锁（V0.7.0）
+# 规则：所有组件版本与上游 Git Commit 集中锁定，升级须同步评审并更新本文件与 config/upstream-repos.tsv。
+# 校验脚本：scripts/check-policy.sh、scripts/check-assets.sh、scripts/normalize-pto-note.py
+
+policy:
+  project_version: "V0.7.0"
+  version: "V0.7.0"
+  goal: "基于 vendor/lfs13.1sd GNU 官方源码重构 LinxISA(linx64) GNU 工具链 -> LFS 13.1-systemd"
+  workspace_only: true
+  internet_fallback: "ALLOW_NETWORK=1 + config/external-sources.tsv 逐条登记 + sha256 校验"
+  upstream_lock: "config/upstream-repos.tsv"
+  gnu_source: "vendor/lfs13.1sd/"
+  linx_baseline: "vendor/"
+  doc: "https://linxisa.github.io/"
+  external: "config/external-sources.tsv"
+  jobs_default: "auto"
+  jobs_override: "JOBS/MAX_JOBS"
+  tmp_root: "tmp/"
+  path_neutral_release: true
+
+isa:
+  release: "0.58.6"
+  abi: "pto-isa-0.58.6-mode-function-v1"
+  projection_sha256: "a757f2e50ec8050d2131b6b9ad38657511df80cf3f9424d5f009ea6e0cc35839"
+  catalog: "vendor/isa/linxisa-v0.58.json"
+  source_catalog: "config/isa/linxisa-v0.58.json"
+  public_doc_version: "0.58.3"
+  bringup_line: "0.58"
+
+baseline:
+  superproject_repo: "https://github.com/LinxISA/linx-isa.git"
+  superproject: "c7cb8d93edc7d32de17fa99165ee22ba53976260"
+  llvm: "3d79447f635b00feb68f5a6acaa2dae31dc43b7a"
+  qemu: "bfd46ef40864cd3c0536c54722359e667babd8a1"
+  linux: "1055a743f16eaebfc371e0aabec8c861ab44858f"
+  musl: "d99ce8f4a333ce2bbb009062ee16b858c824298d"
+  glibc_repo: "https://github.com/LinxISA/glibc.git"
+  glibc: "34132ac798fb0f1bff7ddee112081bb8d1d9d9bd"
+  glibc_note_expected: "0.58.6"
+
+gnu:
+  binutils: "2.47"
+  gcc: "16.2.0"
+  glibc_lfs: "2.44"
+  glibc_linx_base: "2.43"
+  linux_lfs: "6.18.8-linx"
+
+lfs:
+  version: "13.1-systemd"
+  systemd: "261.2"
+  python: "3.14.7"
+
+host:
+  arch: "x86_64"
+  gcc_min: "12.0"
+  binutils_min: "2.40"
+  make_min: "4.3"
+  required_tools:
+    - bash
+    - make
+    - gcc
+    - g++
+    - python3
+    - patch
+    - tar
+    - xz
+    - gzip
+    - bzip2
+    - zstd
+    - md5sum
+    - sha256sum
+    - cmake
+    - ninja
+    - meson
+    - pkg-config
+    - mke2fs
+    - debugfs
+    - e2fsck
+    - truncate
+    - systemd-hwdb
+
+target:
+  triple: "linx64-unknown-linux-gnu"
+  lfs_tgt: "linx64-unknown-linux-gnu"
+  abi: "lp64"
+  float: "soft"

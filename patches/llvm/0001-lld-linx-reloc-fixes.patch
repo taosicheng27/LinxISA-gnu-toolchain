@@ -1,0 +1,218 @@
+From: LinxISA Project <noreply@linxisa.org>
+Date: Tue, 22 Dec 2026 00:00:00 +0800
+Subject: [PATCH] linx: fix lld ADDTPC and GOT_HI20 relocation handling for LinxISA
+
+Baseline prerequisite patch from the LinxISA 0.58.6 bring-up release for lld relocation handling.
+
+Signed-off-by: taosicheng <taosicheng2001@gmail.com>
+
+---
+diff --git a/lld/ELF/Arch/LinxISA.cpp b/lld/ELF/Arch/LinxISA.cpp
+index 4dd0fb9dc4e2..48c5e25ae46e 100644
+--- a/lld/ELF/Arch/LinxISA.cpp
++++ b/lld/ELF/Arch/LinxISA.cpp
+@@ -144,11 +144,8 @@ static uint64_t encodeHLSetRet32Pcrel(Ctx &ctx, uint8_t *loc, int64_t value,
+ 
+ static uint32_t encodePcrelHi20(Ctx &ctx, uint8_t *loc, int64_t value,
+                                 const Relocation &rel) {
+-  // ADDTPC uses an imm20 field in bits [31:12] which is added to the current
+-  // TPC/PC page base (i.e. the immediate is scaled by 4KiB).
+-  if (value & 0xFFF)
+-    Err(ctx) << getErrorLoc(ctx, loc) << "unaligned ADDTPC target";
+-
++  // ADDTPC adds its displacement to the full current TPC. ADDI's low-12
++  // immediate is unsigned, so use the floor quotient of the byte delta.
+   int64_t imm = value >> 12;
+   checkInt(ctx, loc, imm, 20, rel);
+   uint32_t uimm = static_cast<uint32_t>(imm) & 0x000FFFFFu;
+@@ -544,11 +541,11 @@ RelExpr LinxISA::getRelExpr(RelType type, const Symbol &s,
+   case R_LINX_32_PCREL:
+     return R_PC;
+   case R_LINX_GOT_HI20:
+-    return RE_AARCH64_GOT_PAGE_PC;
++    return R_GOT_PC;
+   case R_LINX_PCREL_HI20:
+-    return RE_AARCH64_PAGE_PC;
++    return R_PC;
+   case R_LINX_GOT_LO12:
+-    return R_GOT;
++    return RE_LINX_PC_INDIRECT;
+   case R_LINX_LO12:
+     return RE_LINX_PC_INDIRECT;
+   case R_LINX_TLS_DTPREL64:
+diff --git a/lld/ELF/InputSection.cpp b/lld/ELF/InputSection.cpp
+index 95fad67fbf2f..bede27a14795 100644
+--- a/lld/ELF/InputSection.cpp
++++ b/lld/ELF/InputSection.cpp
+@@ -745,10 +745,14 @@ static Relocation *getPCRelHi20(Ctx &ctx, const InputSectionBase *loSec,
+   return nullptr;
+ }
+ 
+-static bool isLinxPCRelHi(RelType type) { return type == R_LINX_PCREL_HI20; }
++static bool isLinxPCRelHi(RelType type, RelType loType) {
++  return type == (loType == R_LINX_GOT_LO12 ? R_LINX_GOT_HI20
++                                          : R_LINX_PCREL_HI20);
++}
+ 
+ static const Relocation *findLinxPCRelHiByOffset(const InputSection *isec,
+-                                                 uint64_t offset) {
++                                                 uint64_t offset,
++                                                 RelType loType) {
+   Relocation hiReloc;
+   hiReloc.offset = offset;
+   auto range = std::equal_range(
+@@ -758,35 +762,65 @@ static const Relocation *findLinxPCRelHiByOffset(const InputSection *isec,
+       });
+ 
+   for (auto it = range.first; it != range.second; ++it)
+-    if (isLinxPCRelHi(it->type))
++    if (isLinxPCRelHi(it->type, loType))
+       return &*it;
+   return nullptr;
+ }
+ 
++static bool linxHiFeedsLo(const InputSection *sec, const Relocation &hi,
++                          const Relocation &lo) {
++  ArrayRef<uint8_t> bytes = sec->content();
++  if (hi.offset + 4 > bytes.size() || lo.offset + 4 > bytes.size())
++    return false;
++  uint32_t addtpc = read32le(bytes.data() + hi.offset);
++  uint32_t addi = read32le(bytes.data() + lo.offset);
++  if ((addtpc & 0x7f) != 0x07 ||
++      ((addi & 0x7f) != 0x15 && (addi & 0x7f) != 0x35))
++    return false;
++  uint32_t dst = (addtpc >> 7) & 0x1f;
++  uint32_t src = (addi >> 15) & 0x1f;
++  return dst == src || (dst == 31 && src == 24) ||
++         (dst == 30 && src == 28);
++}
++
+ static const Relocation *findLinxPCRelHiBySymbol(const InputSectionBase *sec,
+-                                                 uint64_t loOffset,
++                                                 const Relocation &loReloc,
+                                                  const Symbol *sym) {
+   auto *isec = dyn_cast_or_null<InputSection>(sec);
+   if (!isec)
+     return nullptr;
+ 
++  const Relocation *onlyHi = nullptr;
++  unsigned hiCount = 0;
+   auto it = llvm::lower_bound(
+-      isec->relocs(), loOffset,
++      isec->relocs(), loReloc.offset,
+       [](const Relocation &lhs, uint64_t rhs) { return lhs.offset < rhs; });
+   while (it != isec->relocs().begin()) {
+     --it;
+-    if (it->sym == sym && isLinxPCRelHi(it->type))
+-      return &*it;
++    if (it->sym == sym && isLinxPCRelHi(it->type, loReloc.type)) {
++      if (linxHiFeedsLo(isec, *it, loReloc))
++        return &*it;
++      onlyHi = &*it;
++      ++hiCount;
++    }
+   }
+ 
+   it = llvm::lower_bound(
+-      isec->relocs(), loOffset,
++      isec->relocs(), loReloc.offset,
+       [](const Relocation &lhs, uint64_t rhs) { return lhs.offset < rhs; });
+-  for (; it != isec->relocs().end(); ++it)
+-    if (it->sym == sym && isLinxPCRelHi(it->type))
+-      return &*it;
++  for (; it != isec->relocs().end(); ++it) {
++    if (it->sym == sym && isLinxPCRelHi(it->type, loReloc.type)) {
++      if (linxHiFeedsLo(isec, *it, loReloc))
++        return &*it;
++      onlyHi = &*it;
++      ++hiCount;
++    }
++  }
+ 
+-  return nullptr;
++  // Retain the old one-HI behavior for hand-written assembly that moves the
++  // value to another register before applying LO12. Multiple HIs require an
++  // unambiguous producer register to avoid silently mislinking an address.
++  return hiCount == 1 ? onlyHi : nullptr;
+ }
+ 
+ // Most R_LINX_LO12 relocations point at a local anchor symbol whose value
+@@ -794,9 +828,14 @@ static const Relocation *findLinxPCRelHiBySymbol(const InputSectionBase *sec,
+ // instead target the final symbol directly (for example _DYNAMIC in static
+ // PIE), so the linker has to recover the HI relocation by symbol and then use
+ // the HI relocation's place when reconstructing the PC-relative target.
+-static const Relocation *getLinxPCRelHi20(Ctx &ctx,
+-                                          const InputSectionBase *loSec,
+-                                          const Relocation &loReloc) {
++struct LinxPCRelHi {
++  const InputSectionBase *sec;
++  const Relocation *rel;
++};
++
++static std::optional<LinxPCRelHi>
++getLinxPCRelHi20(Ctx &ctx, const InputSectionBase *loSec,
++                 const Relocation &loReloc) {
+   int64_t addend = loReloc.addend;
+   Symbol *sym = loReloc.sym;
+   std::string anchor = toStr(ctx, *sym);
+@@ -826,20 +865,23 @@ static const Relocation *getLinxPCRelHi20(Ctx &ctx,
+                                         : toStr(ctx, *sym) + "+0x" +
+                                               utohexstr(targetOffset);
+         if (const Relocation *hiRel =
+-                findLinxPCRelHiByOffset(hiSec, targetOffset))
+-          return hiRel;
++                findLinxPCRelHiByOffset(hiSec, targetOffset, loReloc.type))
++          return LinxPCRelHi{hiSec, hiRel};
+       }
+     }
+   }
+ 
+   if (const Relocation *hiRel =
+-          findLinxPCRelHiBySymbol(loSec, loReloc.offset, sym))
+-    return hiRel;
++          findLinxPCRelHiBySymbol(loSec, loReloc, sym))
++    return LinxPCRelHi{loSec, hiRel};
+ 
+   Err(ctx) << loSec->getLocation(loReloc.offset)
+            << ": R_LINX_LO12 relocation points to " << anchor
+-           << " without an associated R_LINX_PCREL_HI20 relocation";
+-  return nullptr;
++           << " without an associated "
++           << (loReloc.type == R_LINX_GOT_LO12 ? "R_LINX_GOT_HI20"
++                                               : "R_LINX_PCREL_HI20")
++           << " relocation";
++  return std::nullopt;
+ }
+ 
+ // A TLS symbol's virtual address is relative to the TLS segment. Add a
+@@ -1022,8 +1064,8 @@ uint64_t InputSectionBase::getRelocTargetVA(Ctx &ctx, const Relocation &r,
+     return 0;
+   }
+   case RE_LINX_PC_INDIRECT: {
+-    if (const Relocation *hiRel = getLinxPCRelHi20(ctx, this, r))
+-      return hiRel->sym->getVA(ctx, hiRel->addend);
++    if (auto hi = getLinxPCRelHi20(ctx, this, r))
++      return getRelocTargetVA(ctx, *hi->rel, hi->sec->getVA(hi->rel->offset));
+     return 0;
+   }
+   case RE_LOONGARCH_PC_INDIRECT: {
+diff --git a/llvm/lib/Target/LinxISA/MCTargetDesc/LinxISAAsmBackend.cpp b/llvm/lib/Target/LinxISA/MCTargetDesc/LinxISAAsmBackend.cpp
+index ea821299c7c4..fa3de1c17bc3 100644
+--- a/llvm/lib/Target/LinxISA/MCTargetDesc/LinxISAAsmBackend.cpp
++++ b/llvm/lib/Target/LinxISA/MCTargetDesc/LinxISAAsmBackend.cpp
+@@ -177,11 +177,11 @@ uint32_t encodePcrelHi20(uint64_t Value) {
+   // ADDTPC uses simm20 in bits [31:12] and is scaled by 4KiB (imm20 << 12).
+   //
+   // Tooling supplies the full PC-relative byte delta (S + A - P). Encode the
+-  // high 20 bits using the usual "HI20 with carry" rule so that a subsequent
+-  // low-12 add can form the full address:
+-  //   hi20 = (delta + 0x800) >> 12
++  // high 20 bits using the floor quotient so that a subsequent unsigned
++  // ADDI low-12 add can form the full address:
++  //   hi20 = delta >> 12
+   int64_t Delta = static_cast<int64_t>(Value);
+-  int64_t Imm = (Delta + 0x800) >> 12;
++  int64_t Imm = Delta >> 12;
+   if (!isInt<20>(Imm))
+     report_fatal_error("Linx ADDTPC PC-relative page offset out of range");
+ 

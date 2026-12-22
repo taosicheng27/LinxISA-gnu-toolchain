@@ -1,0 +1,28 @@
+* text=auto
+*.patch text eol=lf
+*.diff text eol=lf
+*.sh text eol=lf
+*.py text eol=lf
+*.env text eol=lf
+*.tsv text eol=lf
+*.lock text eol=lf
+*.json text eol=lf
+*.cff text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.c text eol=lf
+*.cc text eol=lf
+*.cpp text eol=lf
+*.h text eol=lf
+*.S text eol=lf
+*.md text eol=lf
+LICENSE text eol=lf
+NOTICE text eol=lf
+VERSION text eol=lf
+Makefile text eol=lf
+*.gz binary
+*.xz binary
+*.bz2 binary
+*.zst binary
+*.png binary
+*.pdf binary

@@ -1,0 +1,20 @@
+From: taosicheng <taosicheng2001@gmail.com>
+Date: Tue, 22 Dec 2026 00:00:00 +0800
+Subject: [PATCH] linx: handle relative DT_STRTAB dynamic string table addresses
+
+Normalize DT_STRTAB pointer lookup on linx64 ELF shared objects.
+
+Signed-off-by: taosicheng <taosicheng2001@gmail.com>
+
+---
+--- a/src/basic/build-path.c
++++ b/src/basic/build-path.c
+@@ -38,7 +38,7 @@
+                          * so it has to be adjusted using the bias calculated earlier. */
+                         if (d->d_un.d_val != 0)
+                                 strtab = (const char *) ((uintptr_t) d->d_un.d_val
+-#if defined(__mips__) || defined(__riscv) || !defined(__GLIBC__)
++#if defined(__mips__) || defined(__riscv) || defined(__linx__) || defined(__LINX__) || !defined(__GLIBC__)
+                                          + bias
+ #endif
+                                 );

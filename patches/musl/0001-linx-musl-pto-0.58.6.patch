@@ -1,0 +1,214 @@
+From: LinxISA Project <noreply@linxisa.org>
+Date: Tue, 22 Dec 2026 00:00:00 +0800
+Subject: [PATCH] linx: align musl dynamic loader and tools with PTO ISA 0.58.6
+
+Baseline prerequisite patch aligning musl PTO ISA note checks with release 0.58.6.
+
+Signed-off-by: taosicheng <taosicheng2001@gmail.com>
+
+---
+diff --git a/ldso/dynlink.c b/ldso/dynlink.c
+index 3de1be8d..0c4511d6 100644
+--- a/ldso/dynlink.c
++++ b/ldso/dynlink.c
+@@ -161,10 +161,10 @@ static struct fdpic_dummy_loadmap app_dummy_loadmap;
+ 
+ #ifdef __LINX__
+ #define PTO_ISA_IDENTITY_JSON \
+-	"{\"encoding_abi\":\"pto-isa-0.58.3-mode-function-v1\"," \
++	"{\"encoding_abi\":\"pto-isa-0.58.6-mode-function-v1\"," \
+ 	"\"encoding_projection_sha256\":" \
+-	"\"8a48b80e04484c70870f155bf9efc79d2a805cf99e809f4e4e8a7e6a7eb34172\"," \
+-	"\"release\":\"0.58.3\"}"
++	"\"a757f2e50ec8050d2131b6b9ad38657511df80cf3f9424d5f009ea6e0cc35839\"," \
++	"\"release\":\"0.58.6\"}"
+ #define PTO_NOTE_SCAN_MAX 4096
+ #define PTO_ISA_OFFSET_MAX ((uintmax_t)LLONG_MAX)
+ #include "pto_isa_identity.h"
+diff --git a/tools/linx/build_linx64_musl.sh b/tools/linx/build_linx64_musl.sh
+index 8c4b0bb1..caef302d 100755
+--- a/tools/linx/build_linx64_musl.sh
++++ b/tools/linx/build_linx64_musl.sh
+@@ -380,9 +380,9 @@ mkdir -p "$BUILD_DIR" "$INSTALL_DIR"
+   echo "target=$TARGET"
+   echo "malloc_impl=$MALLOC_IMPL"
+   echo "llvm_bin=$LLVM_BIN"
+-  echo "pto_identity_release=0.58.3"
++  echo "pto_identity_release=0.58.6"
+   echo "pto_identity_lock=$PTO_IDENTITY_LOCK"
+-  echo "pto_identity_source_commit=e599a3d36ebfad43362ff591ea5e128816c684c7"
++  echo "pto_identity_source_commit=dea0b75e803cffa873982c90f9aa0cd17c6d243b"
+   echo "build_dir=$BUILD_DIR"
+   echo "install_dir=$INSTALL_DIR"
+   echo "runtime_builtins=$RUNTIME_LIB"
+diff --git a/tools/linx/check_pto_isa_identity.py b/tools/linx/check_pto_isa_identity.py
+index e288e7d1..23c11568 100755
+--- a/tools/linx/check_pto_isa_identity.py
++++ b/tools/linx/check_pto_isa_identity.py
+@@ -1,5 +1,5 @@
+ #!/usr/bin/env python3
+-"""Check Linx musl PTO ISA 0.58.3 identity wiring."""
++"""Check Linx musl PTO ISA 0.58.6 identity wiring."""
+ 
+ from __future__ import annotations
+ 
+@@ -15,24 +15,24 @@ import tempfile
+ 
+ 
+ EXPECTED_DESCRIPTOR = (
+-    '{"encoding_abi":"pto-isa-0.58.3-mode-function-v1",'
++    '{"encoding_abi":"pto-isa-0.58.6-mode-function-v1",'
+     '"encoding_projection_sha256":'
+-    '"8a48b80e04484c70870f155bf9efc79d2a805cf99e809f4e4e8a7e6a7eb34172",'
+-    '"release":"0.58.3"}'
++    '"a757f2e50ec8050d2131b6b9ad38657511df80cf3f9424d5f009ea6e0cc35839",'
++    '"release":"0.58.6"}'
+ )
+ 
+ EXPECTED_AUTHORITY = {
+     "schema": "linx-musl.pto-isa-identity-lock.v1",
+-    "release": "0.58.3",
+-    "encoding_abi": "pto-isa-0.58.3-mode-function-v1",
++    "release": "0.58.6",
++    "encoding_abi": "pto-isa-0.58.6-mode-function-v1",
+     "encoding_projection_sha256":
+-        "8a48b80e04484c70870f155bf9efc79d2a805cf99e809f4e4e8a7e6a7eb34172",
++        "a757f2e50ec8050d2131b6b9ad38657511df80cf3f9424d5f009ea6e0cc35839",
+     "content_sha256":
+-        "f299fe3d256c5d071e57bb4aaa2be2de2e4a386ae090048df1f73ae92d392678",
++        "6a92c5e98d504987aab33743cfd2180d87050af59bb950881350ba734436b7ca",
+     "source": {
+         "repository": "https://github.com/PTO-ISA/pto-spec.git",
+-        "commit": "e599a3d36ebfad43362ff591ea5e128816c684c7",
+-        "tree": "abb6899d2e664e378ac9c1b77062670daa4d31b4",
++        "commit": "dea0b75e803cffa873982c90f9aa0cd17c6d243b",
++        "tree": "64571b898e5acb437b93fdedb415e193bb63f60f",
+     },
+ }
+ 
+@@ -123,16 +123,16 @@ def check_fixtures() -> None:
+     mismatch = make_note(
+         NOTE_NAME,
+         NOTE_TYPE,
+-        b'{"encoding_abi":"pto-isa-0.58.1-mode-function-v1",'
++        b'{"encoding_abi":"pto-isa-0.58.3-mode-function-v1",'
+         b'"encoding_projection_sha256":'
+-        b'"89b872d6eaf0252200bc9349d49b9346e2a69d894cdcc2dcd0fd71911c1e0b8c",'
+-        b'"release":"0.58.1"}',
++        b'"8a48b80e04484c70870f155bf9efc79d2a805cf99e809f4e4e8a7e6a7eb34172",'
++        b'"release":"0.58.3"}',
+     )
+     other = make_note(b"GNU\0", 3, b"build-id")
+     cases = {
+         "valid": (good, (True, False)),
+         "missing": (other, (False, False)),
+-        "old-0.58.1": (mismatch, (False, True)),
++        "old-0.58.3": (mismatch, (False, True)),
+         "conflict": (good + mismatch, (False, True)),
+         "duplicate-identical": (good + good, (True, False)),
+         "malformed": (good + b"\1\2", (False, True)),
+@@ -180,7 +180,7 @@ def check_elf_artifact(path: pathlib.Path) -> None:
+             break
+         valid = valid or segment_valid
+     require(valid and not invalid,
+-            f"artifact does not carry the exact PTO 0.58.3 identity: {path}")
++            f"artifact does not carry the exact PTO 0.58.6 identity: {path}")
+ 
+ 
+ def run_c_harness(repo: pathlib.Path) -> None:
+@@ -227,8 +227,8 @@ def main() -> int:
+     descriptor = extract_c_string_macro(dynlink, "PTO_ISA_IDENTITY_JSON")
+     require(descriptor == EXPECTED_DESCRIPTOR,
+             "PTO descriptor is not byte-exact")
+-    require("pto-isa-0.58.1-mode-function-v1" not in dynlink,
+-            "loader still accepts or embeds the old PTO 0.58.1 identity")
++    require("pto-isa-0.58.3-mode-function-v1" not in dynlink,
++            "loader still accepts or embeds the old PTO 0.58.3 identity")
+     require("PTO_NOTE_SCAN_MAX 4096" in dynlink, "4KiB scan cap missing")
+     require("pread(fd, buf, len, (off_t)off)" in dynlink,
+             "fd PT_NOTE path must use positioned pread")
+@@ -255,9 +255,9 @@ def main() -> int:
+     require("check_pto_isa_identity.py" in build_script,
+             "build gate does not run PTO identity guard")
+     require("pto_isa_identity.lock.json" in build_script and
+-            "pto_identity_release=0.58.3" in build_script and
++            "pto_identity_release=0.58.6" in build_script and
+             EXPECTED_AUTHORITY["source"]["commit"] in build_script,
+-            "build summary does not bind the PTO 0.58.3 authority")
++            "build summary does not bind the PTO 0.58.6 authority")
+     built_artifact_check = build_script.find(
+         '--artifact "$BUILD_DIR/lib/libc.so"'
+     )
+@@ -273,13 +273,13 @@ def main() -> int:
+             "m3=fail" in preinstall_gate and "exit 1" in preinstall_gate,
+             "pre-install identity failure must record identity/M3 failure and exit")
+     require(authority_lock == EXPECTED_AUTHORITY,
+-            "PTO 0.58.3 source/content authority lock is not exact")
++            "PTO 0.58.6 source/content authority lock is not exact")
+ 
+     check_fixtures()
+     run_c_harness(repo)
+     for artifact in args.artifact:
+         check_elf_artifact(artifact)
+-    print("ok: Linx musl PTO ISA identity wiring matches 0.58.3")
++    print("ok: Linx musl PTO ISA identity wiring matches 0.58.6")
+     return 0
+ 
+ 
+diff --git a/tools/linx/pto_isa_identity.lock.json b/tools/linx/pto_isa_identity.lock.json
+index 89131167..758e3bc2 100644
+--- a/tools/linx/pto_isa_identity.lock.json
++++ b/tools/linx/pto_isa_identity.lock.json
+@@ -1,12 +1,12 @@
+ {
+   "schema": "linx-musl.pto-isa-identity-lock.v1",
+-  "release": "0.58.3",
+-  "encoding_abi": "pto-isa-0.58.3-mode-function-v1",
+-  "encoding_projection_sha256": "8a48b80e04484c70870f155bf9efc79d2a805cf99e809f4e4e8a7e6a7eb34172",
+-  "content_sha256": "f299fe3d256c5d071e57bb4aaa2be2de2e4a386ae090048df1f73ae92d392678",
++  "release": "0.58.6",
++  "encoding_abi": "pto-isa-0.58.6-mode-function-v1",
++  "encoding_projection_sha256": "a757f2e50ec8050d2131b6b9ad38657511df80cf3f9424d5f009ea6e0cc35839",
++  "content_sha256": "6a92c5e98d504987aab33743cfd2180d87050af59bb950881350ba734436b7ca",
+   "source": {
+     "repository": "https://github.com/PTO-ISA/pto-spec.git",
+-    "commit": "e599a3d36ebfad43362ff591ea5e128816c684c7",
+-    "tree": "abb6899d2e664e378ac9c1b77062670daa4d31b4"
++    "commit": "dea0b75e803cffa873982c90f9aa0cd17c6d243b",
++    "tree": "64571b898e5acb437b93fdedb415e193bb63f60f"
+   }
+ }
+diff --git a/tools/linx/pto_isa_identity_harness.c b/tools/linx/pto_isa_identity_harness.c
+index de1d8427..fc3dd85d 100644
+--- a/tools/linx/pto_isa_identity_harness.c
++++ b/tools/linx/pto_isa_identity_harness.c
+@@ -31,15 +31,15 @@ typedef Elf64_Phdr Phdr;
+ #define ELF_NOTE_PTO "PTO"
+ #define PTO_NT_ISA_IDENTITY 1
+ #define PTO_ISA_IDENTITY_JSON \
++	"{\"encoding_abi\":\"pto-isa-0.58.6-mode-function-v1\"," \
++	"\"encoding_projection_sha256\":" \
++	"\"a757f2e50ec8050d2131b6b9ad38657511df80cf3f9424d5f009ea6e0cc35839\"," \
++	"\"release\":\"0.58.6\"}"
++#define PTO_ISA_OLD_IDENTITY_JSON \
+ 	"{\"encoding_abi\":\"pto-isa-0.58.3-mode-function-v1\"," \
+ 	"\"encoding_projection_sha256\":" \
+ 	"\"8a48b80e04484c70870f155bf9efc79d2a805cf99e809f4e4e8a7e6a7eb34172\"," \
+ 	"\"release\":\"0.58.3\"}"
+-#define PTO_ISA_OLD_IDENTITY_JSON \
+-	"{\"encoding_abi\":\"pto-isa-0.58.1-mode-function-v1\"," \
+-	"\"encoding_projection_sha256\":" \
+-	"\"89b872d6eaf0252200bc9349d49b9346e2a69d894cdcc2dcd0fd71911c1e0b8c\"," \
+-	"\"release\":\"0.58.1\"}"
+ #define PTO_NOTE_SCAN_MAX 4096
+ #define PTO_ISA_OFFSET_MAX ((uintmax_t)INT64_MAX)
+ 
+@@ -188,7 +188,7 @@ int main(void)
+ 	memset(file, 0, sizeof file);
+ 	memcpy(file, mismatch, mismatch_len);
+ 	Phdr mismatch_ph = note_phdr(0, 0, mismatch_len, mismatch_len, 4);
+-	fails += run_fd_case("old-0.58.1", file, mismatch_len, &mismatch_ph, 1,
++	fails += run_fd_case("old-0.58.3", file, mismatch_len, &mismatch_ph, 1,
+ 		(struct read_ctx){0}, 0, 1);
+ 
+ 	memset(file, 0, sizeof file);

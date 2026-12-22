@@ -1,0 +1,24 @@
+# LinxISA GNU Toolchain & LFS — Git Ignore Rules
+# Only pure-text engineering scripts, patches, configurations, generators,
+# test suites, and documentation are tracked in Git.
+
+# Runtime, temporary, release, external dependencies, unpacked sources, and build outputs
+/logs/
+/tmp/
+/release/
+/vendor/
+/src/
+/build/
+/out/
+/images/
+/experiments/
+
+# Python bytecode, editor swap/config files, and OS metadata
+__pycache__/
+*.py[cod]
+*$py.class
+.vscode/
+.idea/
+*.swp
+*~
+.DS_Store

@@ -1,0 +1,147 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: BSD-3-Clause
+# 阶段 00：从官方公开 GitHub/GitLab 仓库检出并校验锁定 Commit 的上游源码
+#          （LinxISA llvm-project / linux / musl / qemu、QEMU 子工程），并按
+#          config/external-sources.tsv 下载校验全部 39 个 LFS 13.1 官方源码包，
+#          同步准备干净内核树 src/linux-6.18.8-linx 与无异构二进制（零 P09）的 src/qemu-linx。
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=./common.sh
+source "$SCRIPT_DIR/common.sh"
+
+export GIT_TERMINAL_PROMPT=0
+
+FORCE=0
+for arg in "$@"; do
+  case "$arg" in
+    --force) FORCE=1 ;;
+    -h|--help) echo "usage: 00-fetch-sources.sh [--force]"; exit 0 ;;
+    *) die "unknown argument: $arg" ;;
+  esac
+done
+
+log "== [00] Checking host prerequisites =="
+for cmd in git cmake ninja python3 cc c++ make pkg-config bison flex bc cpio tar patch zstd curl sha256sum md5sum; do
+  command -v "$cmd" >/dev/null 2>&1 || die "missing host tool: $cmd"
+done
+for pkg in glib-2.0 gmodule-no-export-2.0 pixman-1; do
+  pkg-config --exists "$pkg" || die "missing development package for pkg-config: $pkg"
+done
+if ! printf '#include <zlib.h>\nint main(void){return zlibVersion()==0;}\n' | cc -x c - -o /dev/null -lz >/dev/null 2>&1; then
+  die "missing usable zlib development headers/library (-lz)"
+fi
+
+log "== [00] Verifying / fetching 39 official GNU/LFS tarballs ($LFS_PACKAGES) =="
+mkdir -p "$LFS_PACKAGES"
+require_file "$EXTERNAL_SOURCES"
+
+while IFS=$'\t' read -r bver url sha rel purpose; do
+  [[ -z "${bver//[[:space:]]/}" || "$bver" == "baseline" || "$bver" == "date" || "$bver" == \#* ]] && continue
+  if [[ ! -f "$WORKSPACE/$rel" ]]; then
+    ALLOW_NETWORK=1 bash "$ROOT/scripts/fetch-external.sh" \
+      --url "$url" --sha256 "$sha" --dest "$rel" --purpose "$purpose" --no-register
+  else
+    actual_sha="$(sha256sum "$WORKSPACE/$rel" | awk '{print $1}')"
+    [[ "$actual_sha" == "$sha" ]] || die "SHA-256 mismatch for $rel: actual=$actual_sha expected=$sha"
+  fi
+done <"$EXTERNAL_SOURCES"
+
+# 在全新克隆环境下自动派生 wget-list、md5sums 与 check.sh，并与 manifest/lfs-packages.tsv 交叉核对
+if [[ ! -f "$LFS_PACKAGES/wget-list" ]]; then
+  awk -F'\t' '!/^(#|baseline|date|[[:space:]]*$)/ {print $2}' "$EXTERNAL_SOURCES" >"$LFS_PACKAGES/wget-list"
+fi
+if [[ ! -f "$LFS_PACKAGES/check.sh" ]]; then
+  cat >"$LFS_PACKAGES/check.sh" <<'EOF'
+#!/usr/bin/env bash
+while IFS= read -r line; do
+  [[ -z "$line" ]] && continue
+  base="$(basename "$line")"
+  if [[ ! -s "$base" ]]; then
+    echo "$base missing"
+  fi
+done < "wget-list"
+EOF
+  chmod +x "$LFS_PACKAGES/check.sh"
+fi
+if [[ ! -f "$LFS_PACKAGES/md5sums" ]]; then
+  (
+    cd "$LFS_PACKAGES"
+    md5sum ./*.tar.* | sed 's|  \./|  |' | LC_ALL=C sort -k2 >md5sums
+  )
+fi
+(cd "$LFS_PACKAGES" && md5sum -c --quiet md5sums) || die "LFS package pool md5sums check failed"
+log "LFS package pool SHA-256 & MD5 verified (39 official archives)"
+
+if (( FORCE )) && [[ -d "$BOOT_REPO" ]]; then
+  log "removing existing $BOOT_REPO (--force)"
+  rm -rf "$BOOT_REPO"
+fi
+mkdir -p "$BOOT_REPO"
+
+fetch_pinned_repo() {
+  local comp_id="$1"
+  local url sha rel dest actual
+  url="$(upstream_lock_get "$comp_id" repo_url)"
+  sha="$(upstream_lock_get "$comp_id" commit_sha)"
+  rel="$(upstream_lock_get "$comp_id" rel_path)"
+  dest="$BOOT_REPO/$rel"
+
+  if [[ -d "$dest/.git" ]]; then
+    actual="$(git -C "$dest" rev-parse HEAD 2>/dev/null || true)"
+    if [[ "$actual" != "$sha" ]]; then
+      warn "$comp_id at $actual != $sha; re-fetching"
+      rm -rf "$dest"
+    fi
+  fi
+
+  if [[ ! -d "$dest/.git" ]]; then
+    log "== [00] Fetching $comp_id ($url @ $sha) -> $rel =="
+    rm -rf "$dest"
+    mkdir -p "$dest"
+    git init --quiet "$dest"
+    git -C "$dest" remote add origin "$url"
+    git_retry 8 "fetch $comp_id $sha" -- \
+      git -C "$dest" fetch --depth=1 origin "$sha"
+    git -C "$dest" checkout --detach FETCH_HEAD
+  else
+    git -C "$dest" checkout -- .
+    if [[ "$comp_id" != "qemu" ]]; then
+      git -C "$dest" clean -fdx
+    fi
+  fi
+
+  actual="$(git -C "$dest" rev-parse HEAD)"
+  [[ "$actual" == "$sha" ]] || die "$comp_id commit mismatch: actual=$actual expected=$sha"
+  log "verified $comp_id @ $actual"
+}
+
+for cid in llvm-project linux musl qemu; do
+  fetch_pinned_repo "$cid"
+done
+
+purge_qemu_foreign_blobs "$BOOT_REPO/emulator/qemu"
+
+for sp_id in keycodemapdb dtc; do
+  fetch_pinned_repo "$sp_id"
+done
+
+log "== [00] Preparing clean writable source trees in src/ =="
+mkdir -p "$GNU_LFS/src"
+
+rm -rf "$KERNEL_SRC"
+mkdir -p "$KERNEL_SRC"
+tar -C "$BOOT_REPO/kernel/linux" --exclude='.git' -cf - . | tar -C "$KERNEL_SRC" -xf -
+log "staged clean kernel source tree: $KERNEL_SRC"
+
+QEMU_DST="$GNU_LFS/src/qemu-linx"
+rm -rf "$QEMU_DST"
+mkdir -p "$QEMU_DST"
+tar -C "$BOOT_REPO/emulator/qemu" --exclude='.git' -cf - . | tar -C "$QEMU_DST" -xf -
+purge_qemu_foreign_blobs "$QEMU_DST"
+qemu_patches=()
+for qp in "$ROOT"/patches/qemu/*.patch; do
+  [[ -f "$qp" ]] && qemu_patches+=("$qp")
+done
+apply_patch_series "qemu-linx" "$QEMU_DST" "${qemu_patches[@]}"
+log "staged blob-free QEMU source tree: $QEMU_DST"

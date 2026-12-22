@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: BSD-3-Clause
+# LFS 6.x: sed (target).
+set -euo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+# shellcheck source=../../00-env.sh
+source "$ROOT/scripts/lfs/00-env.sh"
+require_file "$LFS_STAMPS/chapter06-glibc-shared.done"
+lfs_build_simple_pkg sed sed-4.10.tar.xz sed-4.10 --disable-nls

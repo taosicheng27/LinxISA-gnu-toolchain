@@ -1,0 +1,20 @@
+From: taosicheng <taosicheng2001@gmail.com>
+Date: Tue, 22 Dec 2026 00:00:00 +0800
+Subject: [PATCH] linx: add LinxISA architecture macro check in psx_calls.c
+
+Recognize __linx__ and __LINX__ in libcap psx signal handling.
+
+Signed-off-by: taosicheng <taosicheng2001@gmail.com>
+
+---
+--- a/psx/psx_calls.c
++++ b/psx/psx_calls.c
+@@ -50,7 +50,7 @@
+     || defined(__alpha__) || defined(__hppa__) || defined(__sh__) \
+     || defined(__m68k__) || defined(__sparc__) || defined(__arc__) \
+     || defined(__microblaze__) || defined(__or1k__) \
+-    || defined(__xtensa__)
++    || defined(__xtensa__) || defined(__LINX__) || defined(__linx__)
+ 
+ #undef _NSIG
+ #undef _NSIG_BPW
